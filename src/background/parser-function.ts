@@ -26,34 +26,16 @@ export default function parseBitrix24Task(): Promise<{
       return
     }
 
-    // Ищем iframe с задачей Bitrix24
-    const taskIframe = document.querySelector(
-      'iframe[src*="IFRAME=Y&IFRAME_TYPE=SIDE_SLIDER"]',
-    ) as HTMLIFrameElement | null
+    const MAX_WAIT_MS = 10000
+    const POLL_INTERVAL_MS = 300
 
-    if (!taskIframe) {
-      resolve({
-        success: false,
-        error:
-          "Не найден iframe с задачей. Убедитесь, что задача открыта в side panel.",
-        debugInfo: {
-          url: window.location.href,
-          title: document.title,
-          iframeCount: document.querySelectorAll("iframe").length,
-          iframes: Array.from(document.querySelectorAll("iframe")).map(
-            (iframe) => ({
-              src: iframe.src,
-              id: iframe.id,
-              className: iframe.className,
-            }),
-          ),
-        },
-      })
-      return
+    type ParserResult = {
+      data: Bitrix24TaskData | null
+      error: string | null
+      debugInfo?: Record<string, unknown>
     }
 
-    // Вспомогательная функция: извлечение чистого текста
-    function extractTextContent(element: Element): string {
+    function extractTextContent(element: Element | null): string {
       if (!element) return ""
       const cloned = element.cloneNode(true) as Element
       const unwantedSelectors = [
@@ -62,6 +44,7 @@ export default function parseBitrix24Task(): Promise<{
         "button",
         "input",
         "select",
+        "textarea",
         ".ui-btn",
         ".btn",
         '[class*="button"]',
@@ -76,7 +59,6 @@ export default function parseBitrix24Task(): Promise<{
       return cloned.textContent?.trim().replace(/\s+/g, " ") || ""
     }
 
-    // Вспомогательная функция: поиск элемента по нескольким селекторам
     function findEl(
       scope: Element | Document,
       selectors: string[],
@@ -92,17 +74,255 @@ export default function parseBitrix24Task(): Promise<{
       return null
     }
 
-    // Извлечение ID задачи из родительской страницы
-    function extractTaskId(): string | null {
+    function extractTaskIdFromUrl(): string | null {
       const urlMatch = window.location.href.match(/\/tasks\/task\/view\/(\d+)/)
       if (urlMatch) return urlMatch[1]
-      const element = document.querySelector("[data-bx-task-id]")
-      if (element) return element.getAttribute("data-bx-task-id")
       return null
     }
 
-    // Извлечение заголовка задачи
-    function extractTaskTitle(iframeDoc: Document): string {
+    function fieldEl(scope: Element, fieldId: string): Element | null {
+      return scope.querySelector(`[data-task-field-id="${fieldId}"]`)
+    }
+
+    function fieldRawText(scope: Element, fieldId: string): string {
+      const el = fieldEl(scope, fieldId)
+      if (!el) return ""
+      return extractTextContent(el)
+    }
+
+    function fieldUsersText(scope: Element, fieldId: string): string {
+      const el = fieldEl(scope, fieldId)
+      if (!el) return ""
+      const names = Array.from(el.querySelectorAll(".b24-user-label-name"))
+        .map((nameEl) => nameEl.textContent?.trim() || "")
+        .filter((name) => name.length > 0)
+      if (names.length > 0) return names.join(", ")
+      return extractTextContent(el)
+    }
+
+    function deadlineText(scope: Element): string {
+      const el = fieldEl(scope, "deadlineTs")
+      if (!el) return ""
+      const span =
+        el.querySelector(
+          ".tasks-field-deadline-text:not(.--display-none)",
+        ) ?? el.querySelector(".tasks-field-deadline-text")
+      return span?.textContent?.trim() || ""
+    }
+
+    function createdDateText(scope: Element): string {
+      const el = fieldEl(scope, "createdTs")
+      if (!el) return ""
+      const span = el.querySelector(".tasks-field-created-date-text")
+      return span?.textContent?.trim() || ""
+    }
+
+    function filesText(scope: Element): string {
+      const el = fieldEl(scope, "fileIds")
+      if (!el) return ""
+      const items = Array.from(el.querySelectorAll(".ui-tile-uploader-item"))
+      const names = items
+        .map((item) => {
+          const titled = item.querySelector("[data-title]")
+          return (
+            titled?.getAttribute("data-title") ||
+            item.textContent?.trim() ||
+            ""
+          )
+        })
+        .filter((name) => name.length > 0)
+      return names.join("\n")
+    }
+
+    function descriptionText(card: Element): string {
+      const field = card.querySelector(
+        '.tasks-card-description-field[data-task-field-id="description"]',
+      )
+      if (!field) return ""
+      const visible = field.querySelector(
+        ":scope > .tasks-full-card-field-container",
+      )
+      if (!visible) return extractTextContent(field)
+
+      const clone = visible.cloneNode(true) as Element
+      for (const el of Array.from(
+        clone.querySelectorAll(
+          ".tasks-card-entity-collapsible-footer, .print-ignore",
+        ),
+      )) {
+        el.remove()
+      }
+
+      const paragraphs = Array.from(
+        clone.querySelectorAll(".ui-typography-paragraph"),
+      )
+        .map((p) => p.textContent?.trim() || "")
+        .filter((text) => text.length > 0)
+
+      if (paragraphs.length > 0) {
+        const imageCount = clone.querySelectorAll("img").length
+        const text = paragraphs.join("\n")
+        return imageCount > 0
+          ? `${text}\n\n[Вложено изображений: ${imageCount}]`
+          : text
+      }
+
+      return extractTextContent(clone)
+    }
+
+    function metadataText(card: Element): string {
+      const rows: Array<[string, string]> = [
+        ["Постановщик", fieldUsersText(card, "creatorId")],
+        ["Исполнитель", fieldUsersText(card, "responsibleIds")],
+        ["Соисполнители", fieldUsersText(card, "accomplicesIds")],
+        ["Крайний срок", deadlineText(card)],
+        ["Статус", fieldRawText(card, "status")],
+        ["Проект", fieldRawText(card, "groupId")],
+        ["Стадия", fieldRawText(card, "stageId")],
+        ["Теги", fieldRawText(card, "tags")],
+        ["Дата создания", createdDateText(card)],
+      ]
+      return rows
+        .filter(([, value]) => value.length > 0)
+        .map(([label, value]) => `${label}: ${value}`)
+        .join("\n")
+    }
+
+    function messageText(messageEl: Element): string {
+      const parts: string[] = []
+
+      const textEl = messageEl.querySelector(
+        ".bx-im-message-text-content__container",
+      )
+      const text = textEl?.textContent?.trim().replace(/\s+/g, " ") || ""
+      if (text) parts.push(text)
+
+      const attachEl = messageEl.querySelector(
+        ".bx-im-message-attach__container",
+      )
+      if (attachEl) {
+        const attach = attachEl.textContent?.trim().replace(/\s+/g, " ") || ""
+        parts.push(`[вложение: ${attach.substring(0, 100)}]`)
+      }
+
+      const fileEl = messageEl.querySelector(
+        ".bx-im-message-base-file__container",
+      )
+      if (fileEl) {
+        const file = fileEl.textContent?.trim().replace(/\s+/g, " ") || ""
+        parts.push(`[файл: ${file.substring(0, 100)}]`)
+      }
+
+      if (messageEl.querySelector(".bx-im-message-image__container img")) {
+        parts.push("[изображение]")
+      }
+
+      return parts.join(" ")
+    }
+
+    function chatText(card: Element): string {
+      const list = card.querySelector(".bx-im-message-list__container")
+      if (!list) return ""
+
+      const blocks: string[] = []
+      const dateGroups = Array.from(
+        list.querySelectorAll(".bx-im-message-list-date-group__container"),
+      )
+
+      for (const group of dateGroups) {
+        const groupTitle =
+          group
+            .querySelector(".bx-im-message-list-date-group-title__text")
+            ?.textContent?.trim() || ""
+        const lines: string[] = []
+
+        for (const messageEl of Array.from(
+          group.querySelectorAll(".bx-im-message-base__container"),
+        )) {
+          const author =
+            messageEl
+              .querySelector(".bx-im-message-author-title__container")
+              ?.textContent?.trim() || "Система"
+          const time =
+            messageEl
+              .querySelector(".bx-im-message-status__date")
+              ?.textContent?.trim() || ""
+          const body = messageText(messageEl)
+          if (!body) continue
+          lines.push(`[${time}] ${author}: ${body}`)
+        }
+
+        if (lines.length > 0) {
+          blocks.push(groupTitle ? `${groupTitle}\n${lines.join("\n")}` : lines.join("\n"))
+        }
+      }
+
+      if (blocks.length > 0) return blocks.join("\n\n")
+
+      const allMessages = Array.from(
+        list.querySelectorAll(".bx-im-message-base__container"),
+      )
+      const lines = allMessages
+        .map((messageEl) => messageText(messageEl))
+        .filter((body) => body.length > 0)
+      return lines.join("\n")
+    }
+
+    function parseNewUiCard(card: Element): Bitrix24TaskData {
+      const titleEl = card.querySelector('[data-task-field-id="title"]')
+      const taskId =
+        titleEl?.getAttribute("data-task-id") || extractTaskIdFromUrl()
+
+      const taskTitle =
+        titleEl?.getAttribute("data-task-field-value") ||
+        titleEl?.querySelector("textarea")?.value ||
+        titleEl?.textContent?.trim() ||
+        (taskId ? `Задача #${taskId}` : "Задача")
+
+      const tabs: Bitrix24TaskData["tabs"] = {}
+
+      const description = descriptionText(card)
+      if (description.length > 0) {
+        tabs["Описание"] = { content: description }
+      }
+
+      const metadata = metadataText(card)
+      if (metadata.length > 0) {
+        tabs["Метаданные"] = { content: metadata }
+      }
+
+      const chat = chatText(card)
+      if (chat.length > 0) {
+        tabs["Комментарии"] = { content: chat }
+      }
+
+      const time = fieldRawText(card, "allowsTimeTracking")
+      if (time.length > 0) {
+        tabs["Время"] = { content: time }
+      }
+
+      const files = filesText(card)
+      if (files.length > 0) {
+        tabs["Файлы"] = { content: files }
+      }
+
+      if (Object.keys(tabs).length === 0) {
+        tabs["Полный контент"] = {
+          content: extractTextContent(card).substring(0, 3000),
+        }
+      }
+
+      return {
+        taskId,
+        taskTitle,
+        title: document.title,
+        url: window.location.href,
+        timestamp: new Date().toISOString(),
+        tabs,
+      }
+    }
+
+    function parseLegacyIframe(iframeDoc: Document): ParserResult {
       const titleSelectors = [
         ".task-popup-pagetitle-item",
         "h1",
@@ -110,31 +330,25 @@ export default function parseBitrix24Task(): Promise<{
         '[class*="title"]',
       ]
 
-      // Сначала ищем в iframe
+      const taskId = extractTaskIdFromUrl()
+
+      let taskTitle = ""
       for (const sel of titleSelectors) {
         const el = iframeDoc.querySelector(sel)
         if (el) {
           const text = extractTextContent(el)
-          if (text.length > 5) return text
+          if (text.length > 5) {
+            taskTitle = text
+            break
+          }
         }
       }
-
-      // Затем на главной странице
-      const mainSelectors = ["h1", "[data-bx-task-id]", ".task-title"]
-      for (const sel of mainSelectors) {
-        const el = document.querySelector(sel)
-        if (el) {
-          const text = extractTextContent(el)
-          if (text.length > 5) return text
-        }
+      if (!taskTitle) {
+        const el = findEl(document, ["h1", "[data-bx-task-id]", ".task-title"])
+        if (el) taskTitle = extractTextContent(el)
       }
+      if (!taskTitle) taskTitle = taskId ? `Задача #${taskId}` : "Задача"
 
-      const taskId = extractTaskId()
-      return taskId ? `Задача #${taskId}` : "Задача"
-    }
-
-    // Поиск контейнера задачи в iframe
-    function findTaskScope(iframeDoc: Document): Element {
       const scopeSelectors = [
         "#tasks-iframe-popup-scope",
         ".task-detail-main",
@@ -145,218 +359,186 @@ export default function parseBitrix24Task(): Promise<{
         ".task-detail",
         ".task-view",
       ]
+      const taskScope = findEl(iframeDoc, scopeSelectors) || iframeDoc.body
 
-      for (const sel of scopeSelectors) {
-        const el = iframeDoc.querySelector(sel)
-        if (el) return el
-      }
+      const tabs: Bitrix24TaskData["tabs"] = {}
 
-      // Расширенный поиск: ищем элементы связанные с задачей
-      const allElements = iframeDoc.querySelectorAll("*")
-      const candidates: { element: Element; textLength: number }[] = []
-
-      for (const el of Array.from(allElements)) {
-        if (["HTML", "BODY", "HEAD"].includes(el.tagName)) continue
-        const text = el.textContent?.trim() || ""
-        const id = el.id || ""
-        const className = typeof el.className === "string" ? el.className : ""
-
-        if (
-          id.includes("task") ||
-          className.includes("task") ||
-          (text.length > 200 &&
-            (text.includes("Задача #") ||
-              text.includes("Комментарии") ||
-              text.includes("История") ||
-              text.includes("Время") ||
-              text.includes("План") ||
-              text.includes("Исполнитель") ||
-              text.includes("Срок")))
-        ) {
-          candidates.push({ element: el, textLength: text.length })
-        }
-      }
-
-      candidates.sort((a, b) => b.textLength - a.textLength)
-      const best = candidates.find((item) => item.textLength > 500)
-      return best ? best.element : iframeDoc.body
-    }
-
-    // Сбор данных из всех табов
-    function collectAllTabData(iframeDoc: Document): Bitrix24TaskData {
-      const taskScope = findTaskScope(iframeDoc)
-      const taskId = extractTaskId()
-      const taskTitle = extractTaskTitle(iframeDoc)
-
-      const taskData: Bitrix24TaskData = {
-        taskId,
-        taskTitle,
-        title: document.title,
-        url: window.location.href,
-        timestamp: new Date().toISOString(),
-        tabs: {},
-      }
-
-      const tabs: Record<
-        string,
-        { content: string; rawContent?: string; elementId?: string }
-      > = {}
-
-      // Описание
-      const descSelectors = [
+      const descEl = findEl(taskScope, [
         "#task-detail-description",
         ".task-description",
         '[class*="description"]',
-      ]
-      const descEl = findEl(taskScope, descSelectors)
+      ])
       if (descEl) {
         const content = extractTextContent(descEl)
         if (content.length > 10) {
-          tabs["Описание"] = {
-            content,
-            rawContent: descEl.innerHTML.substring(0, 10000),
-          }
+          tabs["Описание"] = { content }
         }
       }
 
-      // Комментарии
-      const commentsSelectors = [
+      const commentsEl = findEl(taskScope, [
         "#task-comments-block",
         ".task-comments-container",
         '[id*="comments"]',
         '[class*="comment"]',
-      ]
-      const commentsEl = findEl(taskScope, commentsSelectors)
+      ])
       if (commentsEl) {
         const content = extractTextContent(commentsEl)
         if (content.length > 10) {
-          tabs["Комментарии"] = {
-            content,
-            rawContent: commentsEl.innerHTML.substring(0, 10000),
-            elementId: commentsEl.id,
-          }
+          tabs["Комментарии"] = { content }
         }
       }
 
-      // Время
-      const timeSelectors = [
+      const timeEl = findEl(taskScope, [
         "#task-time-block",
         '[id*="time"]',
         '[class*="timeman"]',
         '[class*="time"]',
-      ]
-      const timeEl = findEl(taskScope, timeSelectors)
+      ])
       if (timeEl) {
         const content = extractTextContent(timeEl)
         if (content.length > 5) {
-          tabs["Время"] = {
-            content,
-            rawContent: timeEl.innerHTML.substring(0, 10000),
-            elementId: timeEl.id,
-          }
+          tabs["Время"] = { content }
         }
       }
 
-      // Файлы
-      const filesSelectors = [
+      const filesEl = findEl(taskScope, [
         "#task-files-block",
         '[class*="files"]',
         '[class*="disk"]',
-      ]
-      const filesEl = findEl(taskScope, filesSelectors)
+      ])
       if (filesEl) {
         const fileItems = filesEl.querySelectorAll(
           'a[href*="download"], [class*="file-item"]',
         )
-        if (fileItems.length > 0) {
-          const files = Array.from(fileItems)
-            .map(
-              (el) => el.textContent?.trim() || el.getAttribute("title") || "",
-            )
-            .filter((text) => text.length > 0)
-          if (files.length > 0) {
-            tabs["Файлы"] = {
-              content: files.join("\n"),
-              rawContent: filesEl.innerHTML.substring(0, 10000),
-            }
-          }
-        } else {
-          const content = extractTextContent(filesEl)
-          if (content.length > 10) {
-            tabs["Файлы"] = {
-              content,
-              rawContent: filesEl.innerHTML.substring(0, 10000),
-            }
-          }
+        const files = Array.from(fileItems)
+          .map(
+            (el) => el.textContent?.trim() || el.getAttribute("title") || "",
+          )
+          .filter((text) => text.length > 0)
+        if (files.length > 0) {
+          tabs["Файлы"] = { content: files.join("\n") }
         }
       }
 
-      // Fallback: если ничего не найдено — берём весь контент
       if (Object.keys(tabs).length === 0) {
-        const fullContent = extractTextContent(taskScope)
         tabs["Полный контент"] = {
-          content: fullContent.substring(0, 3000),
-          rawContent: taskScope.innerHTML.substring(0, 5000),
+          content: extractTextContent(taskScope).substring(0, 3000),
         }
       }
 
-      taskData.tabs = tabs
-      return taskData
+      return {
+        data: {
+          taskId,
+          taskTitle,
+          title: document.title,
+          url: window.location.href,
+          timestamp: new Date().toISOString(),
+          tabs,
+        },
+        error: null,
+      }
     }
 
-    // Ожидание загрузки iframe и получение доступа к contentDocument
-    async function waitForIframeAccess(): Promise<Document | null> {
-      const maxWaitTime = 15000
+    function collectDebugInfo(): Record<string, unknown> {
+      return {
+        url: window.location.href,
+        title: document.title,
+        taskCardFound: !!document.querySelector(".tasks-full-card"),
+        iframeCount: document.querySelectorAll("iframe").length,
+        iframes: Array.from(document.querySelectorAll("iframe")).map(
+          (iframe) => ({
+            src: iframe.src,
+            id: iframe.id,
+            className: iframe.className,
+          }),
+        ),
+      }
+    }
+
+    function waitForCondition<T>(
+      check: () => T | null,
+      timeoutMs: number,
+    ): Promise<T | null> {
       const startTime = Date.now()
-
       return new Promise((checkResolve) => {
-        function checkAccess() {
-          try {
-            const iframeDoc =
-              taskIframe!.contentDocument ||
-              (taskIframe!.contentWindow?.document as
-                | Document
-                | null
-                | undefined)
-            if (iframeDoc && iframeDoc.readyState === "complete") {
-              checkResolve(iframeDoc)
-              return
-            }
-          } catch {
-            // Cross-origin error — продолжаем ждать
+        function poll() {
+          const value = check()
+          if (value) {
+            checkResolve(value)
+            return
           }
-
-          if (Date.now() - startTime > maxWaitTime) {
+          if (Date.now() - startTime > timeoutMs) {
             checkResolve(null)
             return
           }
-
-          setTimeout(checkAccess, 500)
+          setTimeout(poll, POLL_INTERVAL_MS)
         }
-        checkAccess()
+        poll()
       })
     }
 
-    // Запуск парсинга
-    waitForIframeAccess()
-      .then((iframeDoc) => {
-        if (!iframeDoc) {
-          resolve({
-            success: false,
-            error:
-              "Не удалось получить доступ к iframe после 15 секунд ожидания",
-          })
-          return
-        }
+    async function run(): Promise<void> {
+      const card = await waitForCondition(
+        () => document.querySelector(".tasks-full-card"),
+        MAX_WAIT_MS / 2,
+      )
+      if (card) {
+        resolve({ success: true, data: parseNewUiCard(card) })
+        return
+      }
 
-        const taskData = collectAllTabData(iframeDoc)
-        resolve({ success: true, data: taskData })
-      })
-      .catch((error) => {
+      const taskIframe = document.querySelector(
+        'iframe[src*="IFRAME=Y&IFRAME_TYPE=SIDE_SLIDER"]',
+      ) as HTMLIFrameElement | null
+
+      if (!taskIframe) {
         resolve({
           success: false,
-          error: `Ошибка при парсинге: ${error instanceof Error ? error.message : "Unknown error"}`,
+          error:
+            "Не найдена карточка задачи. Убедитесь, что задача открыта и страница полностью загружена.",
+          debugInfo: collectDebugInfo(),
         })
+        return
+      }
+
+      const iframeDoc = await waitForCondition<Document | null>(() => {
+        try {
+          const doc =
+            taskIframe.contentDocument ||
+            (taskIframe.contentWindow?.document as Document | null | undefined)
+          if (doc && doc.readyState === "complete") return doc
+        } catch {
+          // Cross-origin error — продолжаем ждать
+        }
+        return null
+      }, MAX_WAIT_MS / 2)
+
+      if (!iframeDoc) {
+        resolve({
+          success: false,
+          error: "Не удалось получить доступ к iframe после ожидания",
+          debugInfo: collectDebugInfo(),
+        })
+        return
+      }
+
+      const legacyResult = parseLegacyIframe(iframeDoc)
+      if (legacyResult.data) {
+        resolve({ success: true, data: legacyResult.data })
+      } else {
+        resolve({
+          success: false,
+          error: legacyResult.error || "Не удалось извлечь данные задачи",
+          debugInfo: collectDebugInfo(),
+        })
+      }
+    }
+
+    run().catch((error) => {
+      resolve({
+        success: false,
+        error: `Ошибка при парсинге: ${error instanceof Error ? error.message : "Unknown error"}`,
       })
+    })
   })
 }
