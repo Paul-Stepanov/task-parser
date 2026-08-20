@@ -3,21 +3,27 @@ import { usePromptsStore } from "@/stores/prompts.store"
 import { useToast } from "@/composables/useToast"
 import { computed, ref } from "vue"
 import BaseButton from "@/ui/common/components/BaseButton.vue"
+import CopyIcon from "@/ui/common/components/icons/CopyIcon.vue"
+import CheckIcon from "@/ui/common/components/icons/CheckIcon.vue"
+
+type PromptSection = "full" | "system" | "user"
 
 const promptsStore = usePromptsStore()
 const { success, error: showError } = useToast()
 const prompt = computed(() => promptsStore.currentPrompt)
 
 const showSystem = ref(false)
-const justCopied = ref(false)
+const copiedSection = ref<PromptSection | null>(null)
+let copyResetTimer: ReturnType<typeof setTimeout> | null = null
 
-async function copyToClipboard(text: string) {
+async function copyToClipboard(text: string, section: PromptSection) {
   try {
     await navigator.clipboard.writeText(text)
-    justCopied.value = true
+    copiedSection.value = section
     success("Скопировано в буфер обмена")
-    setTimeout(() => {
-      justCopied.value = false
+    if (copyResetTimer) clearTimeout(copyResetTimer)
+    copyResetTimer = setTimeout(() => {
+      copiedSection.value = null
     }, 2000)
   } catch {
     showError("Не удалось скопировать в буфер обмена")
@@ -27,7 +33,14 @@ async function copyToClipboard(text: string) {
 async function copyFullPrompt() {
   if (!prompt.value) return
   const full = `=== SYSTEM PROMPT ===\n${prompt.value.systemPrompt}\n\n=== USER PROMPT ===\n${prompt.value.userPrompt}`
-  await copyToClipboard(full)
+  await copyToClipboard(full, "full")
+}
+
+async function copySectionPrompt(section: Exclude<PromptSection, "full">) {
+  if (!prompt.value) return
+  const text =
+    section === "system" ? prompt.value.systemPrompt : prompt.value.userPrompt
+  await copyToClipboard(text, section)
 }
 </script>
 
@@ -62,39 +75,15 @@ async function copyFullPrompt() {
           class="text-xs"
           @click="copyFullPrompt"
         >
-          <svg
-            v-if="!justCopied"
+          <CopyIcon
+            v-if="copiedSection !== 'full'"
             class="w-3.5 h-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <rect
-              x="9"
-              y="9"
-              width="13"
-              height="13"
-              rx="2"
-              ry="2"
-            />
-            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-          </svg>
-          <svg
+          />
+          <CheckIcon
             v-else
             class="w-3.5 h-3.5"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          >
-            <polyline points="20 6 9 17 4 12" />
-          </svg>
-          {{ justCopied ? "Скопировано" : "Копировать всё" }}
+          />
+          {{ copiedSection === "full" ? "Скопировано" : "Копировать всё" }}
         </BaseButton>
         <BaseButton
           variant="outline"
@@ -114,7 +103,7 @@ async function copyFullPrompt() {
       open
     >
       <summary
-        class="px-3 py-2 cursor-pointer text-sm font-medium flex items-center"
+        class="px-3 py-2 cursor-pointer text-sm font-medium flex items-center gap-2"
         style="
           background-color: color-mix(
             in srgb,
@@ -125,6 +114,21 @@ async function copyFullPrompt() {
         "
       >
         System Prompt
+        <button
+          type="button"
+          class="ml-auto p-1 rounded opacity-60 hover:opacity-100 transition-opacity"
+          title="Копировать System Prompt"
+          @click.stop="copySectionPrompt('system')"
+        >
+          <CheckIcon
+            v-if="copiedSection === 'system'"
+            class="w-3.5 h-3.5"
+          />
+          <CopyIcon
+            v-else
+            class="w-3.5 h-3.5"
+          />
+        </button>
       </summary>
       <div
         class="p-3 text-xs whitespace-pre-wrap leading-relaxed border-t max-h-64 overflow-y-auto font-mono"
@@ -145,7 +149,7 @@ async function copyFullPrompt() {
       open
     >
       <summary
-        class="px-3 py-2 cursor-pointer text-sm font-medium flex items-center"
+        class="px-3 py-2 cursor-pointer text-sm font-medium flex items-center gap-2"
         style="
           background-color: color-mix(
             in srgb,
@@ -156,6 +160,21 @@ async function copyFullPrompt() {
         "
       >
         User Prompt
+        <button
+          type="button"
+          class="ml-auto p-1 rounded opacity-60 hover:opacity-100 transition-opacity"
+          title="Копировать User Prompt"
+          @click.stop="copySectionPrompt('user')"
+        >
+          <CheckIcon
+            v-if="copiedSection === 'user'"
+            class="w-3.5 h-3.5"
+          />
+          <CopyIcon
+            v-else
+            class="w-3.5 h-3.5"
+          />
+        </button>
       </summary>
       <div
         class="p-3 text-xs whitespace-pre-wrap leading-relaxed border-t max-h-96 overflow-y-auto font-mono"
