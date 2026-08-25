@@ -281,19 +281,14 @@ export default function parseBitrix24Task(): Promise<{
 
       const tabs: Bitrix24TaskData["tabs"] = {}
 
-      const description = descriptionText(card)
-      if (description.length > 0) {
-        tabs["Описание"] = { content: description }
-      }
-
       const metadata = metadataText(card)
       if (metadata.length > 0) {
         tabs["Метаданные"] = { content: metadata }
       }
 
-      const chat = chatText(card)
-      if (chat.length > 0) {
-        tabs["Комментарии"] = { content: chat }
+      const description = descriptionText(card)
+      if (description.length > 0) {
+        tabs["Описание"] = { content: description }
       }
 
       const time = fieldRawText(card, "allowsTimeTracking")
@@ -304,6 +299,11 @@ export default function parseBitrix24Task(): Promise<{
       const files = filesText(card)
       if (files.length > 0) {
         tabs["Файлы"] = { content: files }
+      }
+
+      const chat = chatText(card)
+      if (chat.length > 0) {
+        tabs["Комментарии"] = { content: chat }
       }
 
       if (Object.keys(tabs).length === 0) {
@@ -375,19 +375,6 @@ export default function parseBitrix24Task(): Promise<{
         }
       }
 
-      const commentsEl = findEl(taskScope, [
-        "#task-comments-block",
-        ".task-comments-container",
-        '[id*="comments"]',
-        '[class*="comment"]',
-      ])
-      if (commentsEl) {
-        const content = extractTextContent(commentsEl)
-        if (content.length > 10) {
-          tabs["Комментарии"] = { content }
-        }
-      }
-
       const timeEl = findEl(taskScope, [
         "#task-time-block",
         '[id*="time"]',
@@ -417,6 +404,19 @@ export default function parseBitrix24Task(): Promise<{
           .filter((text) => text.length > 0)
         if (files.length > 0) {
           tabs["Файлы"] = { content: files.join("\n") }
+        }
+      }
+
+      const commentsEl = findEl(taskScope, [
+        "#task-comments-block",
+        ".task-comments-container",
+        '[id*="comments"]',
+        '[class*="comment"]',
+      ])
+      if (commentsEl) {
+        const content = extractTextContent(commentsEl)
+        if (content.length > 10) {
+          tabs["Комментарии"] = { content }
         }
       }
 
