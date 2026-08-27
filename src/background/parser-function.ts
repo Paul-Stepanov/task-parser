@@ -1,4 +1,4 @@
-import type { Bitrix24TaskData } from "@/types/bitrix24"
+import type { Bitrix24TaskData, TimeEntry } from "@/types/bitrix24"
 
 export default function parseBitrix24Task(): Promise<{
   success: boolean
@@ -268,13 +268,6 @@ export default function parseBitrix24Task(): Promise<{
       return lines.join("\n")
     }
 
-    type TimeEntry = {
-      date: string
-      time: string
-      author: string
-      text: string
-    }
-
     const TIME_SHEET_MAX_SCROLLS = 50
     const TIME_SHEET_SCROLL_WAIT_MS = 400
 
@@ -326,7 +319,9 @@ export default function parseBitrix24Task(): Promise<{
         )
     }
 
-    async function collectTimeEntries(card: Element): Promise<string | null> {
+    async function collectTimeEntries(
+      card: Element,
+    ): Promise<{ text: string; entries: TimeEntry[] } | null> {
       let sheet = document.querySelector(".tasks-task-time-tracking-sheet")
       const openedByParser = !sheet
 
@@ -381,12 +376,12 @@ export default function parseBitrix24Task(): Promise<{
       closeTimeSheet(openedByParser)
 
       if (entries.length === 0) return null
-      return formatTimeEntries(totalTime, entries)
+      return { text: formatTimeEntries(totalTime, entries), entries }
     }
 
     function parseNewUiCard(
       card: Element,
-      timeEntriesText: string | null,
+      timeEntries: { text: string; entries: TimeEntry[] } | null,
     ): Bitrix24TaskData {
       const titleEl = card.querySelector('[data-task-field-id="title"]')
       const taskId =
@@ -410,7 +405,7 @@ export default function parseBitrix24Task(): Promise<{
         tabs["Описание"] = { content: description }
       }
 
-      const time = timeEntriesText ?? fieldRawText(card, "allowsTimeTracking")
+      const time = timeEntries?.text ?? fieldRawText(card, "allowsTimeTracking")
       if (time.length > 0) {
         tabs["Время"] = { content: time }
       }
@@ -438,6 +433,7 @@ export default function parseBitrix24Task(): Promise<{
         url: window.location.href,
         timestamp: new Date().toISOString(),
         tabs,
+        ...(timeEntries ? { timeEntries: timeEntries.entries } : {}),
       }
     }
 
@@ -602,8 +598,8 @@ export default function parseBitrix24Task(): Promise<{
         MAX_WAIT_MS / 2,
       )
       if (card) {
-        const timeEntriesText = await collectTimeEntries(card)
-        resolve({ success: true, data: parseNewUiCard(card, timeEntriesText) })
+        const timeEntries = await collectTimeEntries(card)
+        resolve({ success: true, data: parseNewUiCard(card, timeEntries) })
         return
       }
 

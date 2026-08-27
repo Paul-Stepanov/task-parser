@@ -4,6 +4,13 @@ export interface Bitrix24TaskTab {
   elementId?: string
 }
 
+export interface TimeEntry {
+  date: string
+  time: string
+  author: string
+  text: string
+}
+
 export interface Bitrix24TaskData {
   taskId: string | null
   taskTitle: string
@@ -11,6 +18,7 @@ export interface Bitrix24TaskData {
   url: string
   timestamp: string
   tabs: Record<string, Bitrix24TaskTab>
+  timeEntries?: TimeEntry[]
 }
 
 export interface Bitrix24ParserOptions {
