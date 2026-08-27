@@ -268,7 +268,126 @@ export default function parseBitrix24Task(): Promise<{
       return lines.join("\n")
     }
 
-    function parseNewUiCard(card: Element): Bitrix24TaskData {
+    type TimeEntry = {
+      date: string
+      time: string
+      author: string
+      text: string
+    }
+
+    const TIME_SHEET_MAX_SCROLLS = 50
+    const TIME_SHEET_SCROLL_WAIT_MS = 400
+
+    function sleep(ms: number): Promise<void> {
+      return new Promise((sleepResolve) => setTimeout(sleepResolve, ms))
+    }
+
+    function extractTimeEntry(item: Element): TimeEntry {
+      return {
+        date:
+          item
+            .querySelector(".tasks-time-tracking-list-column.--date span")
+            ?.textContent?.trim() || "",
+        time:
+          item
+            .querySelector(".tasks-time-tracking-list-column.--time span")
+            ?.textContent?.trim() || "",
+        author: item.querySelector(".b24-user-label-name")?.textContent?.trim() || "",
+        text:
+          item
+            .querySelector(".tasks-time-tracking-list-item-view-text span")
+            ?.textContent?.trim() || "",
+      }
+    }
+
+    function formatTimeEntries(totalTime: string, entries: TimeEntry[]): string {
+      const header = totalTime
+        ? `Общее время: ${totalTime}\n\nЗаписи (${entries.length}):`
+        : `Записи (${entries.length}):`
+      const lines = entries.map((entry) => {
+        const entryHeader = `[${entry.date}] ${entry.time} — ${entry.author}`
+        if (!entry.text) return entryHeader
+        const indentedText = entry.text
+          .split("\n")
+          .map((line) => line.trim())
+          .filter((line) => line.length > 0)
+          .join("\n  ")
+        return `${entryHeader}\n  ${indentedText}`
+      })
+      return `${header}\n${lines.join("\n")}`
+    }
+
+    function closeTimeSheet(openedByParser: boolean): void {
+      if (!openedByParser) return
+      document
+        .querySelector(".tasks-task-time-tracking-sheet-close")
+        ?.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, view: window }),
+        )
+    }
+
+    async function collectTimeEntries(card: Element): Promise<string | null> {
+      let sheet = document.querySelector(".tasks-task-time-tracking-sheet")
+      const openedByParser = !sheet
+
+      if (!sheet) {
+        const trigger = card.querySelector(
+          '[data-task-field-id="allowsTimeTracking"] .b24-hover-pill',
+        )
+        if (!trigger) return null
+
+        trigger.dispatchEvent(
+          new MouseEvent("click", { bubbles: true, cancelable: true, view: window }),
+        )
+        sheet = await waitForCondition(
+          () => document.querySelector(".tasks-task-time-tracking-sheet"),
+          MAX_WAIT_MS / 2,
+        )
+        if (!sheet) return null
+      }
+
+      const listContent = await waitForCondition(
+        () => document.querySelector(".tasks-time-tracking-list-content"),
+        MAX_WAIT_MS / 2,
+      )
+      if (!listContent) {
+        closeTimeSheet(openedByParser)
+        return null
+      }
+
+      let prevCount = -1
+      let count = document.querySelectorAll(".tasks-time-tracking-list-item").length
+      let scrolls = 0
+      while (count > prevCount && scrolls < TIME_SHEET_MAX_SCROLLS) {
+        prevCount = count
+        const scroller = document.querySelector(
+          ".tasks-task-time-tracking-sheet-content",
+        )
+        if (!scroller) break
+        scroller.scrollTop = scroller.scrollHeight
+        await sleep(TIME_SHEET_SCROLL_WAIT_MS)
+        count = document.querySelectorAll(".tasks-time-tracking-list-item").length
+        scrolls += 1
+      }
+
+      const entries = Array.from(
+        document.querySelectorAll(".tasks-time-tracking-list-item"),
+      ).map(extractTimeEntry)
+      const totalTime =
+        document
+          .querySelector(".tasks-task-time-tracking-timer-current")
+          ?.textContent?.trim() || ""
+
+      closeTimeSheet(openedByParser)
+
+      if (entries.length === 0) return null
+      return formatTimeEntries(totalTime, entries)
+    }
+
+    function parseNewUiCard(
+      card: Element,
+      timeEntriesText: string | null,
+    ): Bitrix24TaskData {
       const titleEl = card.querySelector('[data-task-field-id="title"]')
       const taskId =
         titleEl?.getAttribute("data-task-id") || extractTaskIdFromUrl()
@@ -291,7 +410,7 @@ export default function parseBitrix24Task(): Promise<{
         tabs["Описание"] = { content: description }
       }
 
-      const time = fieldRawText(card, "allowsTimeTracking")
+      const time = timeEntriesText ?? fieldRawText(card, "allowsTimeTracking")
       if (time.length > 0) {
         tabs["Время"] = { content: time }
       }
@@ -483,7 +602,8 @@ export default function parseBitrix24Task(): Promise<{
         MAX_WAIT_MS / 2,
       )
       if (card) {
-        resolve({ success: true, data: parseNewUiCard(card) })
+        const timeEntriesText = await collectTimeEntries(card)
+        resolve({ success: true, data: parseNewUiCard(card, timeEntriesText) })
         return
       }
 

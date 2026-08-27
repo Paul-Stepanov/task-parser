@@ -89,6 +89,13 @@ Vite конфиг наследуется от `vite.config.ts`:
 2. `npm run typecheck` — без ошибок типов
 3. Протестировать в Chrome (загрузить `dist/chrome` как распакованное расширение)
 
+## Changelog
+
+История изменений проекта ведётся в [CHANGELOG.md](CHANGELOG.md) в формате
+[Keep a Changelog](https://keepachangelog.com/ru/1.1.0/). При выпуске новой
+версии добавьте запись в секцию `[Unreleased]` и зафиксируйте её с версией
+и датой.
+
 ## Лицензия
 
 MIT
