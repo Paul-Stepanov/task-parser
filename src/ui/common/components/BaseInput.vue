@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue"
+import { computed, useId } from "vue"
 
 const props = withDefaults(
   defineProps<{
@@ -8,14 +8,18 @@ const props = withDefaults(
     placeholder?: string
     disabled?: boolean
     error?: string | null
+    id?: string
   }>(),
   {
     type: "text",
     placeholder: "",
     disabled: false,
     error: null,
+    id: undefined,
   },
 )
+
+const inputId = props.id ?? useId()
 
 const emit = defineEmits<{
   "update:modelValue": [value: string | number]
@@ -49,6 +53,8 @@ function onInput(event: Event) {
 <template>
   <div>
     <input
+      :id="inputId"
+      :name="inputId"
       :type="type"
       :value="modelValue"
       :placeholder="placeholder"

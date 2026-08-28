@@ -95,6 +95,7 @@ async function handleFetchCommits() {
     <!-- Group selector -->
     <div>
       <BaseSelect
+        id="gitlab-group-select"
         :model-value="gitlabStore.settings.groupId"
         :options="groupOptions"
         placeholder="Выберите группу..."
@@ -141,6 +142,7 @@ async function handleFetchCommits() {
     <!-- Project selector -->
     <div v-if="gitlabStore.settings.groupId">
       <BaseSelect
+        id="gitlab-project-select"
         :model-value="gitlabStore.settings.projectId"
         :options="projectOptions"
         placeholder="Выберите проект..."
@@ -190,6 +192,7 @@ async function handleFetchCommits() {
       class="flex gap-2"
     >
       <BaseInput
+        id="gitlab-branch-input"
         v-model="branchInput"
         placeholder="Название ветки"
         class="flex-1"

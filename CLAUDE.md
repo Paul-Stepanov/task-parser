@@ -63,7 +63,23 @@ The base `vite.config.ts` configures:
 
 ### Build-Time Constants
 
-`define.config.mjs` reads from `package.json` and git, exposes: `__VERSION__`, `__NAME__`, `__DISPLAY_NAME__`, `__CHANGELOG__`, `__GIT_COMMIT__`, `__GITHUB_URL__`, `__HTML_TITLE__`. Usable in Vue templates and TS code.
+`define.config.mjs` reads from `package.json` and git, exposes: `__VERSION__`, `__NAME__`, `__DISPLAY_NAME__`, `__GIT_COMMIT__`, `__GITHUB_URL__`, `__HTML_TITLE__`. Usable in Vue templates and TS code.
+
+## Versioning & Changelog
+
+Always keep the module version and changelog up to date. After any code change, before offering the commit text:
+
+1. Bump `version` in `package.json` following SemVer:
+   - bugfix → patch (`2.1.0` → `2.1.1`)
+   - new feature → minor (`2.1.1` → `2.2.0`)
+   - breaking change → major (`2.2.0` → `3.0.0`)
+2. Add an entry to `CHANGELOG.md` (project root):
+   - Keep a Changelog format, Russian language
+   - New section on top: `## [X.Y.Z] — YYYY-MM-DD`
+   - Subsections: `### Added`, `### Changed`, `### Fixed`, `### Removed`
+   - One bullet per user-visible change; describe behavior, not implementation
+
+The build (`manifest.json`, zip name, `__VERSION__`) picks the version up from `package.json` — it is the single source of truth.
 
 ## Code Style
 
@@ -85,6 +101,7 @@ The base `vite.config.ts` configures:
 1. `npm run lint` — zero errors
 2. `npm run typecheck` — no type errors
 3. Test in Chrome (load `dist/chrome` unpacked)
+4. Bump `package.json` version and add a `CHANGELOG.md` entry (see [Versioning & Changelog](#versioning--changelog))
 
 ## Key Technical Notes
 
