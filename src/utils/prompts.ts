@@ -1,7 +1,7 @@
 import type { Bitrix24TaskData } from "@/types/bitrix24"
 import type { GitLabCommitsData } from "@/types/gitlab"
 
-const TAB_ORDER = ["Метаданные", "Описание", "Время", "Файлы"]
+const TAB_ORDER = ["Метаданные", "Описание", "Время", "Файлы", "Отчет по задаче"]
 const TAB_ORDER_LAST = "Комментарии"
 
 /**

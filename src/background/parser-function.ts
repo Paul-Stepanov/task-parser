@@ -1,6 +1,8 @@
 import type { Bitrix24TaskData, TimeEntry } from "@/types/bitrix24"
 
-export default function parseBitrix24Task(): Promise<{
+export default function parseBitrix24Task(
+  includeManagerComments = false,
+): Promise<{
   success: boolean
   data?: Bitrix24TaskData
   error?: string
@@ -132,6 +134,64 @@ export default function parseBitrix24Task(): Promise<{
         })
         .filter((name) => name.length > 0)
       return names.join("\n")
+    }
+
+    const REPORT_BLOCK_SELECTOR = ".tasks-field-reports"
+    const REPORT_SECTION_LABEL = "Отчет по задаче"
+    const MANAGER_NOTES_SECTION_LABEL = "Служебные заметки"
+
+    function hiddenInputValue(container: Element, name: string): string {
+      const input = container.querySelector<HTMLInputElement>(
+        `input[type="hidden"][name="${name}"]`,
+      )
+      return input?.value.trim() ?? ""
+    }
+
+    function htmlReportToText(html: string): string {
+      const doc = new DOMParser().parseFromString(html, "text/html")
+
+      const items = Array.from(doc.body.querySelectorAll("li")).filter(
+        (li) => li.closest("li") === null,
+      )
+      if (items.length > 0) {
+        return items
+          .map(
+            (li) => `- ${li.textContent?.replace(/\s+/g, " ").trim() || ""}`,
+          )
+          .filter((line) => line.length > "- ".length)
+          .join("\n")
+      }
+
+      for (const br of Array.from(doc.body.querySelectorAll("br"))) {
+        br.replaceWith("\n")
+      }
+      return (doc.body.textContent ?? "").replace(/[ \t]+/g, " ").trim()
+    }
+
+    function reportsText(
+      card: Element,
+      withManagerComments: boolean,
+    ): string {
+      const container = card.querySelector(REPORT_BLOCK_SELECTOR)
+      if (!container) return ""
+
+      const sections: Array<[string, string]> = [
+        [REPORT_SECTION_LABEL, hiddenInputValue(container, "UF_REPORT")],
+      ]
+      if (withManagerComments) {
+        sections.push([
+          MANAGER_NOTES_SECTION_LABEL,
+          hiddenInputValue(container, "UF_MANAGER_COMMENT"),
+        ])
+      }
+
+      return sections
+        .map(([label, html]) => {
+          const text = htmlReportToText(html)
+          return text.length > 0 ? `${label}:\n${text}` : ""
+        })
+        .filter((text) => text.length > 0)
+        .join("\n\n")
     }
 
     function descriptionText(card: Element): string {
@@ -382,6 +442,7 @@ export default function parseBitrix24Task(): Promise<{
     function parseNewUiCard(
       card: Element,
       timeEntries: { text: string; entries: TimeEntry[] } | null,
+      includeManagerComments: boolean,
     ): Bitrix24TaskData {
       const titleEl = card.querySelector('[data-task-field-id="title"]')
       const taskId =
@@ -413,6 +474,11 @@ export default function parseBitrix24Task(): Promise<{
       const files = filesText(card)
       if (files.length > 0) {
         tabs["Файлы"] = { content: files }
+      }
+
+      const reports = reportsText(card, includeManagerComments)
+      if (reports.length > 0) {
+        tabs["Отчет по задаче"] = { content: reports }
       }
 
       const chat = chatText(card)
@@ -599,7 +665,10 @@ export default function parseBitrix24Task(): Promise<{
       )
       if (card) {
         const timeEntries = await collectTimeEntries(card)
-        resolve({ success: true, data: parseNewUiCard(card, timeEntries) })
+        resolve({
+          success: true,
+          data: parseNewUiCard(card, timeEntries, includeManagerComments),
+        })
         return
       }
 

@@ -1,4 +1,5 @@
 import parseBitrix24Task from "./parser-function"
+import type { ParseTaskRequest } from "@/types/messages"
 
 // Open side panel when user clicks the extension icon
 chrome.action.onClicked.addListener(async (tab) => {
@@ -7,21 +8,23 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 })
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (message.action === "parseTask") {
-    handleParseTask()
-      .then((result) => sendResponse(result))
-      .catch((error) => {
-        sendResponse({
-          success: false,
-          error: error instanceof Error ? error.message : "Unknown error",
+chrome.runtime.onMessage.addListener(
+  (message: ParseTaskRequest, _sender, sendResponse) => {
+    if (message.action === "parseTask") {
+      handleParseTask(message.includeManagerComments === true)
+        .then((result) => sendResponse(result))
+        .catch((error) => {
+          sendResponse({
+            success: false,
+            error: error instanceof Error ? error.message : "Unknown error",
+          })
         })
-      })
-    return true // async response
-  }
-})
+      return true // async response
+    }
+  },
+)
 
-async function handleParseTask() {
+async function handleParseTask(includeManagerComments: boolean) {
   const [tab] = await chrome.tabs.query({
     active: true,
     lastFocusedWindow: true,
@@ -42,6 +45,7 @@ async function handleParseTask() {
   const results = await chrome.scripting.executeScript({
     target: { tabId: tab.id },
     func: parseBitrix24Task,
+    args: [includeManagerComments],
   })
 
   const result = results[0]?.result

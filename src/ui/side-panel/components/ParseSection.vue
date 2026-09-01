@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BaseButton from "@/ui/common/components/BaseButton.vue"
+import BaseToggle from "@/ui/common/components/BaseToggle.vue"
 import { useTaskStore } from "@/stores/task.store"
 import TaskDisplay from "./TaskDisplay.vue"
 
@@ -12,6 +13,11 @@ async function handleParse() {
 
 <template>
   <section class="flex flex-col gap-3">
+    <BaseToggle
+      v-model="taskStore.includeManagerComments"
+      label="Включать служебные заметки"
+    />
+
     <BaseButton
       :loading="taskStore.isParsing"
       class="w-full"
