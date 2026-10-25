@@ -1,14 +1,40 @@
 <script setup lang="ts">
 import { useTaskStore } from "@/stores/task.store"
 import { downloadTimeEntriesCsv } from "@/utils/csv"
+import { buildTaskMarkdown, downloadTaskArchive } from "@/utils/export"
 import { useToast } from "@/composables/useToast"
-import { computed } from "vue"
+import { computed, ref } from "vue"
+import CopyIcon from "@/ui/common/components/icons/CopyIcon.vue"
 import DownloadIcon from "@/ui/common/components/icons/DownloadIcon.vue"
 
 const taskStore = useTaskStore()
 const { success, error: showError } = useToast()
 const task = computed(() => taskStore.currentTask)
 const hasTimeEntries = computed(() => (task.value?.timeEntries?.length ?? 0) > 0)
+const isExporting = ref(false)
+
+async function copyAll() {
+  if (!task.value) return
+  try {
+    await navigator.clipboard.writeText(buildTaskMarkdown(task.value))
+    success("Скопировано в буфер обмена")
+  } catch {
+    showError("Не удалось скопировать в буфер обмена")
+  }
+}
+
+async function downloadArchive() {
+  if (!task.value || isExporting.value) return
+  isExporting.value = true
+  try {
+    await downloadTaskArchive(task.value)
+    success("Архив задачи сохранён в загрузки")
+  } catch {
+    showError("Не удалось собрать архив задачи")
+  } finally {
+    isExporting.value = false
+  }
+}
 
 function downloadCsv() {
   if (!task.value) return
@@ -35,15 +61,40 @@ function downloadCsv() {
         box-shadow: var(--shadow-sm);
       "
     >
-      <h3 class="font-semibold text-sm leading-snug">
-        {{ task.taskTitle }}
-      </h3>
-      <p
-        class="text-xs mt-1 font-mono"
-        style="color: var(--muted-foreground)"
-      >
-        #{{ task.taskId || "N/A" }}
-      </p>
+      <div class="flex items-start gap-2">
+        <div class="flex-1 min-w-0">
+          <h3 class="font-semibold text-sm leading-snug">
+            {{ task.taskTitle }}
+          </h3>
+          <p
+            class="text-xs mt-1 font-mono"
+            style="color: var(--muted-foreground)"
+          >
+            #{{ task.taskId || "N/A" }}
+          </p>
+        </div>
+        <div class="flex gap-0.5 shrink-0">
+          <button
+            type="button"
+            class="p-1 rounded opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
+            style="color: var(--muted-foreground)"
+            title="Копировать всё (Markdown без промптов)"
+            @click="copyAll"
+          >
+            <CopyIcon class="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            class="p-1 rounded opacity-60 hover:opacity-100 transition-opacity disabled:opacity-30"
+            style="color: var(--muted-foreground)"
+            title="Скачать архив задачи (Markdown + изображения и файлы)"
+            :disabled="isExporting"
+            @click="downloadArchive"
+          >
+            <DownloadIcon class="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- Tabs as collapsible sections -->

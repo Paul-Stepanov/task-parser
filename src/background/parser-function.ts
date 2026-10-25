@@ -1,4 +1,4 @@
-import type { Bitrix24TaskData, TimeEntry } from "@/types/bitrix24"
+import type { Bitrix24TaskData, TaskFile, TimeEntry } from "@/types/bitrix24"
 
 export default function parseBitrix24Task(
   includeManagerComments = false,
@@ -119,21 +119,61 @@ export default function parseBitrix24Task(
       return span?.textContent?.trim() || ""
     }
 
-    function filesText(scope: Element): string {
+    function resolveImageUrl(img: Element): string | null {
+      const src = img.getAttribute("src") || ""
+      const raw = src.startsWith("data:")
+        ? img.getAttribute("data-lazyload-src") ||
+          img.getAttribute("data-src") ||
+          ""
+        : src
+      if (raw.length === 0) return null
+      try {
+        return new URL(raw, window.location.href).href
+      } catch {
+        return null
+      }
+    }
+
+    function appendImageMarkers(
+      text: string,
+      scope: Element,
+      images: string[],
+    ): string {
+      const markers: string[] = []
+      for (const img of Array.from(scope.querySelectorAll("img"))) {
+        const url = resolveImageUrl(img)
+        if (!url) continue
+        images.push(url)
+        markers.push(`[изображение ${images.length}]`)
+      }
+      if (markers.length === 0) return text
+      return text.length > 0 ? `${text}\n\n${markers.join("\n")}` : markers.join("\n")
+    }
+
+    function collectFiles(scope: Element): { text: string; files: TaskFile[] } {
       const el = fieldEl(scope, "fileIds")
-      if (!el) return ""
+      if (!el) return { text: "", files: [] }
       const items = Array.from(el.querySelectorAll(".ui-tile-uploader-item"))
-      const names = items
-        .map((item) => {
-          const titled = item.querySelector("[data-title]")
-          return (
-            titled?.getAttribute("data-title") ||
-            item.textContent?.trim() ||
-            ""
-          )
-        })
-        .filter((name) => name.length > 0)
-      return names.join("\n")
+      const lines: string[] = []
+      const files: TaskFile[] = []
+      for (const item of items) {
+        const titled = item.querySelector("[data-title]")
+        const name =
+          titled?.getAttribute("data-title") || item.textContent?.trim() || ""
+        if (name.length === 0) continue
+        lines.push(name)
+        const href =
+          item.querySelector<HTMLAnchorElement>("a[href]")?.getAttribute("href") ||
+          ""
+        if (href.length > 0) {
+          try {
+            files.push({ name, url: new URL(href, window.location.href).href })
+          } catch {
+            // невалидный href — имя остаётся без ссылки
+          }
+        }
+      }
+      return { text: lines.join("\n"), files }
     }
 
     const REPORT_BLOCK_SELECTOR = ".tasks-field-reports"
@@ -194,7 +234,7 @@ export default function parseBitrix24Task(
         .join("\n\n")
     }
 
-    function descriptionText(card: Element): string {
+    function descriptionText(card: Element, images: string[]): string {
       const field = card.querySelector(
         '.tasks-card-description-field[data-task-field-id="description"]',
       )
@@ -202,7 +242,7 @@ export default function parseBitrix24Task(
       const visible = field.querySelector(
         ":scope > .tasks-full-card-field-container",
       )
-      if (!visible) return extractTextContent(field)
+      if (!visible) return appendImageMarkers(extractTextContent(field), field, images)
 
       const clone = visible.cloneNode(true) as Element
       for (const el of Array.from(
@@ -220,14 +260,10 @@ export default function parseBitrix24Task(
         .filter((text) => text.length > 0)
 
       if (paragraphs.length > 0) {
-        const imageCount = clone.querySelectorAll("img").length
-        const text = paragraphs.join("\n")
-        return imageCount > 0
-          ? `${text}\n\n[Вложено изображений: ${imageCount}]`
-          : text
+        return appendImageMarkers(paragraphs.join("\n"), clone, images)
       }
 
-      return extractTextContent(clone)
+      return appendImageMarkers(extractTextContent(clone), clone, images)
     }
 
     function metadataText(card: Element): string {
@@ -248,7 +284,7 @@ export default function parseBitrix24Task(
         .join("\n")
     }
 
-    function messageText(messageEl: Element): string {
+    function messageText(messageEl: Element, images: string[]): string {
       const parts: string[] = []
 
       const textEl = messageEl.querySelector(
@@ -273,14 +309,20 @@ export default function parseBitrix24Task(
         parts.push(`[файл: ${file.substring(0, 100)}]`)
       }
 
-      if (messageEl.querySelector(".bx-im-message-image__container img")) {
-        parts.push("[изображение]")
+      const imageEls = messageEl.querySelectorAll(
+        ".bx-im-message-image__container img, .bx-im-elements-media-gallery__item img",
+      )
+      for (const imageEl of Array.from(imageEls)) {
+        const url = resolveImageUrl(imageEl)
+        if (!url) continue
+        images.push(url)
+        parts.push(`[изображение ${images.length}]`)
       }
 
       return parts.join(" ")
     }
 
-    function chatText(card: Element): string {
+    function chatText(card: Element, images: string[]): string {
       const list = card.querySelector(".bx-im-message-list__container")
       if (!list) return ""
 
@@ -307,7 +349,7 @@ export default function parseBitrix24Task(
             messageEl
               .querySelector(".bx-im-message-status__date")
               ?.textContent?.trim() || ""
-          const body = messageText(messageEl)
+          const body = messageText(messageEl, images)
           if (!body) continue
           lines.push(`[${time}] ${author}: ${body}`)
         }
@@ -323,7 +365,7 @@ export default function parseBitrix24Task(
         list.querySelectorAll(".bx-im-message-base__container"),
       )
       const lines = allMessages
-        .map((messageEl) => messageText(messageEl))
+        .map((messageEl) => messageText(messageEl, images))
         .filter((body) => body.length > 0)
       return lines.join("\n")
     }
@@ -455,13 +497,14 @@ export default function parseBitrix24Task(
         (taskId ? `Задача #${taskId}` : "Задача")
 
       const tabs: Bitrix24TaskData["tabs"] = {}
+      const images: string[] = []
 
       const metadata = metadataText(card)
       if (metadata.length > 0) {
         tabs["Метаданные"] = { content: metadata }
       }
 
-      const description = descriptionText(card)
+      const description = descriptionText(card, images)
       if (description.length > 0) {
         tabs["Описание"] = { content: description }
       }
@@ -471,7 +514,7 @@ export default function parseBitrix24Task(
         tabs["Время"] = { content: time }
       }
 
-      const files = filesText(card)
+      const { text: files, files: fileAssets } = collectFiles(card)
       if (files.length > 0) {
         tabs["Файлы"] = { content: files }
       }
@@ -481,7 +524,7 @@ export default function parseBitrix24Task(
         tabs["Отчет по задаче"] = { content: reports }
       }
 
-      const chat = chatText(card)
+      const chat = chatText(card, images)
       if (chat.length > 0) {
         tabs["Комментарии"] = { content: chat }
       }
@@ -500,6 +543,8 @@ export default function parseBitrix24Task(
         timestamp: new Date().toISOString(),
         tabs,
         ...(timeEntries ? { timeEntries: timeEntries.entries } : {}),
+        ...(images.length > 0 ? { images } : {}),
+        ...(fileAssets.length > 0 ? { files: fileAssets } : {}),
       }
     }
 

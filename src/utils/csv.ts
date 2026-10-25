@@ -1,4 +1,5 @@
 import type { Bitrix24TaskData, TimeEntry } from "@/types/bitrix24"
+import { downloadBlob } from "@/utils/download"
 
 const CSV_COLUMN_SEPARATOR = ";"
 const CSV_HEADERS = ["Дата", "Время", "Часы", "Автор", "Комментарий"]
@@ -44,12 +45,5 @@ export function downloadTimeEntriesCsv(task: Bitrix24TaskData): void {
   const blob = new Blob(["\uFEFF" + toCsv(entries)], {
     type: "text/csv;charset=utf-8",
   })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = `task-${task.taskId ?? "unknown"}-time-entries.csv`
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
+  downloadBlob(blob, `task-${task.taskId ?? "unknown"}-time-entries.csv`)
 }

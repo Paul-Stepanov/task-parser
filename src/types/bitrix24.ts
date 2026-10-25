@@ -11,6 +11,11 @@ export interface TimeEntry {
   text: string
 }
 
+export interface TaskFile {
+  url: string
+  name: string
+}
+
 export interface Bitrix24TaskData {
   taskId: string | null
   taskTitle: string
@@ -19,6 +24,8 @@ export interface Bitrix24TaskData {
   timestamp: string
   tabs: Record<string, Bitrix24TaskTab>
   timeEntries?: TimeEntry[]
+  images?: string[]
+  files?: TaskFile[]
 }
 
 export interface Bitrix24ParserOptions {

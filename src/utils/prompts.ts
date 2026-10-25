@@ -10,7 +10,7 @@ const TAB_ORDER_LAST = "Комментарии"
  * последними. Порядок вставки ключей не сохраняется при передаче данных
  * между контекстами расширения, поэтому полагаться на него нельзя.
  */
-function orderedTabNames(names: string[]): string[] {
+export function orderedTabNames(names: string[]): string[] {
   const weight = (name: string): number => {
     if (name === TAB_ORDER_LAST) return TAB_ORDER.length + 1
     const index = TAB_ORDER.indexOf(name)
