@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BaseButton from "@/ui/common/components/BaseButton.vue"
+import AsproSection from "@/ui/side-panel/components/AsproSection.vue"
 import GitLabSection from "@/ui/side-panel/components/GitLabSection.vue"
 import ParseSection from "@/ui/side-panel/components/ParseSection.vue"
 import PromptsSection from "@/ui/side-panel/components/PromptsSection.vue"
@@ -60,6 +61,8 @@ function handleClearAll() {
         Очистить
       </button>
     </div>
+
+    <AsproSection />
 
     <!-- Sections with transitions -->
     <TransitionGroup

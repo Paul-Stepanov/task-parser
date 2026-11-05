@@ -5,6 +5,12 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.1.0/),
 версионирование — [SemVer](https://semver.org/lang/ru/).
 
+## [2.4.0] — 2026-11-05
+
+### Added
+
+- Выгрузка записей учёта времени Aspro Cloud с текущей страницы таблицы в CSV.
+
 ## [2.3.0] — 2026-10-25
 
 ### Added

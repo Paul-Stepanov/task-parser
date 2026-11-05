@@ -42,6 +42,7 @@ export default {
   },
   options_page: "src/ui/options-page/index.html",
   host_permissions: [
+    "*://*.aspro.cloud/*",
     "*://*.bitrix24.ru/*",
     "*://*.bitrix24.com/*",
     "*://*.onpeak.ru/*",

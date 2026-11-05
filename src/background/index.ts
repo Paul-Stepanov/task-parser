@@ -1,5 +1,7 @@
 import parseBitrix24Task from "./parser-function"
+import parseAsproTimeEntries from "./aspro-parser"
 import type { ParseTaskRequest } from "@/types/messages"
+import type { ParseAsproRequest } from "@/types/aspro"
 
 // Open side panel when user clicks the extension icon
 chrome.action.onClicked.addListener(async (tab) => {
@@ -9,7 +11,18 @@ chrome.action.onClicked.addListener(async (tab) => {
 })
 
 chrome.runtime.onMessage.addListener(
-  (message: ParseTaskRequest, _sender, sendResponse) => {
+  (message: ParseTaskRequest | ParseAsproRequest, _sender, sendResponse) => {
+    if (message.action === "parseAspro") {
+      handleParseAspro()
+        .then((data) => sendResponse({ success: true, data }))
+        .catch((error) => {
+          sendResponse({
+            success: false,
+            error: error instanceof Error ? error.message : "Ошибка парсинга Aspro",
+          })
+        })
+      return true
+    }
     if (message.action === "parseTask") {
       handleParseTask(message.includeManagerComments === true)
         .then((result) => sendResponse(result))
@@ -23,6 +36,19 @@ chrome.runtime.onMessage.addListener(
     }
   },
 )
+
+async function handleParseAspro() {
+  const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })
+  if (!tab?.id) throw new Error("Нет активной вкладки")
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    func: parseAsproTimeEntries,
+  })
+  const result = results[0]?.result
+  if (!result) throw new Error("Не удалось получить данные со страницы")
+  return result
+}
 
 async function handleParseTask(includeManagerComments: boolean) {
   const [tab] = await chrome.tabs.query({
