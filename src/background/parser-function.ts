@@ -150,6 +150,21 @@ export default function parseBitrix24Task(
       return text.length > 0 ? `${text}\n\n${markers.join("\n")}` : markers.join("\n")
     }
 
+    function resolveFileUrl(item: Element): string | null {
+      const anchor = item.querySelector<HTMLAnchorElement>("a[href]")
+      const anchorHref = anchor?.getAttribute("href") ?? ""
+      const raw =
+        anchorHref.length > 0 && anchorHref !== "#"
+          ? anchorHref
+          : item.querySelector("[data-src]")?.getAttribute("data-src") || ""
+      if (raw.length === 0) return null
+      try {
+        return new URL(raw, window.location.href).href
+      } catch {
+        return null
+      }
+    }
+
     function collectFiles(scope: Element): { text: string; files: TaskFile[] } {
       const el = fieldEl(scope, "fileIds")
       if (!el) return { text: "", files: [] }
@@ -162,18 +177,21 @@ export default function parseBitrix24Task(
           titled?.getAttribute("data-title") || item.textContent?.trim() || ""
         if (name.length === 0) continue
         lines.push(name)
-        const href =
-          item.querySelector<HTMLAnchorElement>("a[href]")?.getAttribute("href") ||
-          ""
-        if (href.length > 0) {
-          try {
-            files.push({ name, url: new URL(href, window.location.href).href })
-          } catch {
-            // невалидный href — имя остаётся без ссылки
-          }
+        const url = resolveFileUrl(item)
+        if (url) {
+          files.push({ name, url })
         }
       }
       return { text: lines.join("\n"), files }
+    }
+
+    function chatFileName(item: Element): string {
+      const titleEl = item.querySelector(".bx-im-base-file-item__title")
+      return (
+        titleEl?.getAttribute("title")?.trim() ||
+        titleEl?.textContent?.trim() ||
+        ""
+      )
     }
 
     const REPORT_BLOCK_SELECTOR = ".tasks-field-reports"
@@ -284,7 +302,11 @@ export default function parseBitrix24Task(
         .join("\n")
     }
 
-    function messageText(messageEl: Element, images: string[]): string {
+    function messageText(
+      messageEl: Element,
+      images: string[],
+      files: TaskFile[],
+    ): string {
       const parts: string[] = []
 
       const textEl = messageEl.querySelector(
@@ -301,12 +323,14 @@ export default function parseBitrix24Task(
         parts.push(`[вложение: ${attach.substring(0, 100)}]`)
       }
 
-      const fileEl = messageEl.querySelector(
-        ".bx-im-message-base-file__container",
+      const fileItems = messageEl.querySelectorAll(
+        ".bx-im-message-base-file__container .bx-im-base-file-item__container",
       )
-      if (fileEl) {
-        const file = fileEl.textContent?.trim().replace(/\s+/g, " ") || ""
-        parts.push(`[файл: ${file.substring(0, 100)}]`)
+      for (const item of Array.from(fileItems)) {
+        const name = chatFileName(item)
+        if (!name) continue
+        files.push({ name, url: resolveFileUrl(item) })
+        parts.push(`[файл ${files.length}: ${name.replace(/\]/g, ")")}]`)
       }
 
       const imageEls = messageEl.querySelectorAll(
@@ -322,7 +346,11 @@ export default function parseBitrix24Task(
       return parts.join(" ")
     }
 
-    function chatText(card: Element, images: string[]): string {
+    function chatText(
+      card: Element,
+      images: string[],
+      files: TaskFile[],
+    ): string {
       const list = card.querySelector(".bx-im-message-list__container")
       if (!list) return ""
 
@@ -349,7 +377,7 @@ export default function parseBitrix24Task(
             messageEl
               .querySelector(".bx-im-message-status__date")
               ?.textContent?.trim() || ""
-          const body = messageText(messageEl, images)
+          const body = messageText(messageEl, images, files)
           if (!body) continue
           lines.push(`[${time}] ${author}: ${body}`)
         }
@@ -365,7 +393,7 @@ export default function parseBitrix24Task(
         list.querySelectorAll(".bx-im-message-base__container"),
       )
       const lines = allMessages
-        .map((messageEl) => messageText(messageEl, images))
+        .map((messageEl) => messageText(messageEl, images, files))
         .filter((body) => body.length > 0)
       return lines.join("\n")
     }
@@ -514,9 +542,9 @@ export default function parseBitrix24Task(
         tabs["Время"] = { content: time }
       }
 
-      const { text: files, files: fileAssets } = collectFiles(card)
-      if (files.length > 0) {
-        tabs["Файлы"] = { content: files }
+      const { text: filesText, files: fileAssets } = collectFiles(card)
+      if (filesText.length > 0) {
+        tabs["Файлы"] = { content: filesText }
       }
 
       const reports = reportsText(card, includeManagerComments)
@@ -524,7 +552,7 @@ export default function parseBitrix24Task(
         tabs["Отчет по задаче"] = { content: reports }
       }
 
-      const chat = chatText(card, images)
+      const chat = chatText(card, images, fileAssets)
       if (chat.length > 0) {
         tabs["Комментарии"] = { content: chat }
       }

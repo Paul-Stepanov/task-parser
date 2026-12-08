@@ -1,6 +1,7 @@
 import parseBitrix24Task from "./parser-function"
 import parseAsproTimeEntries from "./aspro-parser"
-import type { ParseTaskRequest } from "@/types/messages"
+import probeChatFileDownloadUrls from "./chat-file-probe"
+import type { ParseTaskRequest, ProbeChatFilesRequest } from "@/types/messages"
 import type { ParseAsproRequest } from "@/types/aspro"
 
 // Open side panel when user clicks the extension icon
@@ -11,7 +12,25 @@ chrome.action.onClicked.addListener(async (tab) => {
 })
 
 chrome.runtime.onMessage.addListener(
-  (message: ParseTaskRequest | ParseAsproRequest, _sender, sendResponse) => {
+  (
+    message: ParseTaskRequest | ParseAsproRequest | ProbeChatFilesRequest,
+    _sender,
+    sendResponse,
+  ) => {
+    if (message.action === "probeChatFiles") {
+      handleProbeChatFiles()
+        .then((report) => sendResponse({ success: true, report }))
+        .catch((error) => {
+          sendResponse({
+            success: false,
+            error:
+              error instanceof Error
+                ? error.message
+                : "Не удалось получить ссылки на файлы чата",
+          })
+        })
+      return true
+    }
     if (message.action === "parseAspro") {
       handleParseAspro()
         .then((data) => sendResponse({ success: true, data }))
@@ -36,6 +55,29 @@ chrome.runtime.onMessage.addListener(
     }
   },
 )
+
+async function handleProbeChatFiles() {
+  const [tab] = await chrome.tabs.query({
+    active: true,
+    lastFocusedWindow: true,
+  })
+  if (!tab?.id) throw new Error("Нет активной вкладки")
+
+  if (
+    !tab.url ||
+    tab.url.startsWith("chrome://") ||
+    tab.url.startsWith("chrome-extension://")
+  ) {
+    throw new Error("Невозможно получить ссылки на системных страницах")
+  }
+
+  const results = await chrome.scripting.executeScript({
+    target: { tabId: tab.id },
+    world: "MAIN",
+    func: probeChatFileDownloadUrls,
+  })
+  return results[0]?.result ?? null
+}
 
 async function handleParseAspro() {
   const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true })

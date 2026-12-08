@@ -32,14 +32,14 @@ async function handleExport(): Promise<void> {
 </script>
 
 <template>
-    <button
-        type="button"
-        class="inline-flex self-start cursor-pointer items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
-        :disabled="isParsing"
-        title="Скачать записи Aspro Cloud в CSV"
-        @click="handleExport"
-    >
-        <DownloadIcon class="w-3 h-3" />
-        {{ isParsing ? "Выгрузка..." : "Aspro · CSV" }}
-    </button>
+  <button
+    type="button"
+    class="inline-flex self-start cursor-pointer items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--card)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] transition-colors hover:bg-[var(--muted)] disabled:opacity-50"
+    :disabled="isParsing"
+    title="Скачать записи Aspro Cloud в CSV"
+    @click="handleExport"
+  >
+    <DownloadIcon class="w-3 h-3" />
+    {{ isParsing ? "Выгрузка..." : "Aspro · CSV" }}
+  </button>
 </template>

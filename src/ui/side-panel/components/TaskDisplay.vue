@@ -27,8 +27,14 @@ async function downloadArchive() {
   if (!task.value || isExporting.value) return
   isExporting.value = true
   try {
-    await downloadTaskArchive(task.value)
-    success("Архив задачи сохранён в загрузки")
+    const failures = await downloadTaskArchive(task.value)
+    if (failures > 0) {
+      showError(
+        `Архив сохранён, но есть проблемы (${failures}) — секция «Не удалось скачать» в md`,
+      )
+    } else {
+      success("Архив задачи сохранён в загрузки")
+    }
   } catch {
     showError("Не удалось собрать архив задачи")
   } finally {

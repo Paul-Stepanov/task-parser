@@ -12,8 +12,9 @@ export interface TimeEntry {
 }
 
 export interface TaskFile {
-  url: string
   name: string
+  /** null — ссылка извлекается при сборке архива активацией обработчика скачивания в чате. */
+  url: string | null
 }
 
 export interface Bitrix24TaskData {

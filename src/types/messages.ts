@@ -12,6 +12,28 @@ export interface ParseTaskResponse {
   error?: string
 }
 
+export interface ProbeChatFilesRequest {
+  action: "probeChatFiles"
+}
+
+export interface ProbeChatFileEntry {
+  name: string
+  url: string
+}
+
+export interface ProbeChatFilesReport {
+  itemsCount: number
+  names: string[]
+  captured: ProbeChatFileEntry[]
+  probeError?: string
+}
+
+export interface ProbeChatFilesResponse {
+  success: boolean
+  report?: ProbeChatFilesReport
+  error?: string
+}
+
 export interface GeneratePromptRequest {
   taskData: Bitrix24TaskData
   promptType: PromptType
